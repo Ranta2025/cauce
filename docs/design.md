@@ -107,9 +107,16 @@ thing convergent: the result depends on the *set* of operations, never on their 
 
 ## 7. Storage
 
-The library owns one table it will not share: the operation log.
+The library owns two tables it will not share: the per-tenant sequence and the operation log.
+Sequence allocation and the insert share one transaction, because a sequence consumed without an
+operation would open a hole in the cursor a replica follows.
 
 ```sql
+create table sync_tenants (
+  tenant_id text   primary key,
+  next_seq  bigint not null default 1   -- the cursor a replica holds is next_seq - 1
+);
+
 create table sync_ops (
   tenant_id   text   not null,
   seq         bigint not null,
@@ -119,13 +126,11 @@ create table sync_ops (
   entity_type text   not null,
   entity_id   text   not null,
   hlc_wall    bigint not null,
-  hlc_counter int    not null,
-  fields      jsonb  not null,
-  status      text   not null,   -- applied | rejected
-  reject_why  text,
+  hlc_counter integer not null,
+  fields      jsonb  not null default '{}'::jsonb,
   received_at timestamptz not null default now(),
   primary key (tenant_id, seq),
-  unique (tenant_id, op_id)
+  unique (tenant_id, op_id)   -- the idempotency guarantee, enforced by the database
 );
 ```
 
