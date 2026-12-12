@@ -80,17 +80,6 @@ func (o Op) Validate() error {
 	return nil
 }
 
-// Status is what happened to an operation once the log accepted it.
-type Status string
-
-const (
-	// StatusApplied means the merge engine applied the operation to the entity state.
-	StatusApplied Status = "applied"
-	// StatusRejected means it was stored but not applied. It is kept, with a reason, so the losing
-	// edit is visible to the host app instead of disappearing.
-	StatusRejected Status = "rejected"
-)
-
 // StoredOp is an operation as the log keeps it.
 type StoredOp struct {
 	Op
@@ -98,7 +87,4 @@ type StoredOp struct {
 	TenantID string `json:"tenant_id"`
 	// Seq is the per-tenant monotonic sequence the log assigned. It is the sync cursor.
 	Seq int64 `json:"seq"`
-	// Status and RejectWhy are set by the caller that applied the operation.
-	Status    Status `json:"status,omitempty"`
-	RejectWhy string `json:"reject_why,omitempty"`
 }
