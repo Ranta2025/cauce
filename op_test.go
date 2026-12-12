@@ -116,3 +116,28 @@ func TestDeleteIsValidWithoutFields(t *testing.T) {
 		t.Fatalf("a delete carries no fields and is valid: %v", err)
 	}
 }
+
+// wireGolden is the byte-for-byte shape the TypeScript SDK must also produce. It is written out here
+// as a literal on purpose: if the Go encoder changes a key or its order, this test fails and so does
+// the SDK's, which is the only thing stopping the two implementations from drifting apart silently.
+const wireGolden = `{"op_id":"op-1","replica_id":"replica-a","kind":"set","entity_type":"client","entity_id":"c-1","fields":{"phone":"555-1234"},"hlc":{"wall":1765000000000,"counter":3,"replica_id":"replica-a"}}`
+
+func TestWireFormatIsGolden(t *testing.T) {
+	op := Op{
+		OpID:       "op-1",
+		ReplicaID:  "replica-a",
+		Kind:       KindSet,
+		EntityType: "client",
+		EntityID:   "c-1",
+		Fields:     map[string]any{"phone": "555-1234"},
+		HLC:        hlc.Timestamp{Wall: 1765000000000, Counter: 3, ReplicaID: "replica-a"},
+	}
+
+	raw, err := json.Marshal(op)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if string(raw) != wireGolden {
+		t.Fatalf("the wire format changed:\n got %s\nwant %s", raw, wireGolden)
+	}
+}
