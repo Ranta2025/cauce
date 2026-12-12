@@ -52,8 +52,8 @@ it does not replace your database, your auth or your architecture.
   }
   ```
 
-- **Entity state** — a materialised row: `fields map[string]{value, hlc}` plus a `deleted` flag
-  with its own `hlc`.
+- **Entity state** — a materialised row: `fields map[string]{value, hlc, via}` plus the newest create
+  and the newest delete. `deleted` is derived from those two registers, never assigned on the fly.
 
 ## 4. Ordering: hybrid logical clock
 
@@ -75,14 +75,18 @@ Applied by a pure function — no I/O, no clock reads. Deterministic and total:
    treated exactly as `set` (idempotent upsert, so a retried `create` cannot duplicate).
 2. `set` — each field applies independently when `op.hlc > current_field.hlc`. Two replicas editing
    different fields of the same row therefore both survive.
-3. `delete` — sets `deleted = true` at `op.hlc` and **keeps the fields** (tombstone), so a later
-   `set` can be classified instead of resurrecting the row by accident.
-4. `delete` versus edit: a `set` on a deleted entity is **rejected**, never applied, and recorded
-   with reason `entity_deleted`. Resurrection requires an explicit `create` with a higher `hlc`.
-   Losing an edit is the cheaper accident than a customer coming back from the dead; the record
-   makes it visible.
-5. Anything that does not apply is written to the log with `status = rejected` and a reason. Nothing
-   is discarded silently — that is the difference from the `409`-and-drop we have today.
+3. `delete` — records the tombstone at `op.hlc` and **keeps the fields** (tombstone), so a later
+   edit can be classified instead of resurrecting the row by accident.
+4. `delete` versus edit — the tombstone wins: a row deleted at `t` stays deleted even if an edit
+   arrives with an older clock, and `Conflicts()` reports that edit as `superseded_by_delete`.
+   Note what this rule does *not* do: it never inspects transient state to decide. Deciding "reject
+   this edit because the row is currently deleted" would make the outcome depend on arrival order
+   and destroy convergence, so the edit is always merged into its field register and the *report* is
+   derived afterwards from the final state. Resurrection requires an explicit `create` strictly
+   newer than the tombstone.
+5. Nothing is discarded: the operation stays in the log, and `Conflicts()` names the field, the
+   losing clock and the tombstone that beat it. Only operations the engine cannot understand
+   (malformed, unknown kind, wrong tenant) are stored as `rejected` with a reason.
 
 Every rule is per-field or per-flag on a last-writer-wins register, which is what makes the whole
 thing convergent: the result depends on the *set* of operations, never on their arrival order.

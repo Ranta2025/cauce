@@ -18,13 +18,16 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
   each field is a register applied only when `op.hlc > field.hlc`.
 
 - **S4** Nothing discarded silently. The user's words: «cuando los dos lados no coinciden, sin perder
-  trabajo de nadie». An operation that does not apply is stored with `status='rejected'` and a reason
-  (`entity_deleted`, `tenant_mismatch`, `malformed`). This is the difference from today's
-  `409`-and-drop (`frontend/src/lib/offlineQueue.ts:63-70`).
+  trabajo de nadie». An edit that loses stays in the log, and `Conflicts()` reports the field, the
+  losing clock and what beat it (`superseded_by_delete`). Only an operation the engine cannot
+  understand — malformed, unknown kind, wrong tenant — is stored with `status='rejected'` and a
+  reason. This is the difference from today's `409`-and-drop (`frontend/src/lib/offlineQueue.ts:63-70`).
 
-- **S5** Delete versus edit. A `delete` writes a tombstone (`deleted=true` at its `hlc`, fields kept);
-  a `set` on a deleted entity is rejected with `entity_deleted` and recorded. Resurrection requires an
-  explicit `create` with a higher `hlc`. Deterministic and documented.
+- **S5** Delete versus edit. A `delete` records a tombstone (its `hlc`, fields kept). The tombstone
+  wins over older edits, and an edit newer than the tombstone does not resurrect the row: only an
+  explicit `create` strictly newer does. The winner is computed from the two registers, never from
+  transient state, because deciding on "is the row currently deleted" would make the result depend
+  on arrival order and break S6.
 
 - **S6** Convergence. For any two replicas that applied the same set of operations, the materialised
   state is identical, whatever the order, duplication or partition. Asserted by seeded property tests
