@@ -20,9 +20,9 @@ import (
 
 // Timestamp is a totally ordered point in the timeline of the whole system.
 type Timestamp struct {
-	Wall      int64  // milliseconds since the Unix epoch
-	Counter   uint32 // logical ticks within the same millisecond
-	ReplicaID string // tie-breaker: the replica that issued the timestamp
+	Wall      int64  `json:"wall"`       // milliseconds since the Unix epoch
+	Counter   uint32 `json:"counter"`    // logical ticks within the same millisecond
+	ReplicaID string `json:"replica_id"` // tie-breaker: the replica that issued the timestamp
 }
 
 // Compare returns -1 if a is before b, 0 if they are identical, and 1 if a is after b.
