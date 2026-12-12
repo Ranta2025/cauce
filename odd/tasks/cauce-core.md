@@ -58,13 +58,14 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
 | T3 | S3,S4,S5 | Merge engine: per-field LWW, tombstone policy, conflict records | inline | `f204cac` |
 | T4 | S6 | Seeded property tests: permutation, duplicate delivery, convergence digest | inline | `61168bf` |
 | T5 | S6 | Partition simulator: N replicas, drops, reorders, reconcile through the log | inline | `d7baef7` |
-| T6 | S1,S8 | HTTP server: `push`/`pull` with cursors, tenant scoping, explicit rejections | inline | _(pending)_ |
-| T7 | S9 | `Applier` port + Postgres adapter + migration for `sync_ops` | inline | _(pending)_ |
-| T8 | S7 | Benchmarks and `docs/results.md` with measured numbers | inline | _(pending)_ |
+| T6 | S1,S8 | HTTP server: `push`/`pull` with cursors, tenant scoping, explicit rejections | worker | `69fbf05` |
+| T7 | S9 | `Applier` port + Postgres adapter + migration for `sync_ops` | worker + inline | `e6a1ed8`, `8cd4730` |
+| T8 | S7 | Benchmarks and `docs/results.md` with measured numbers | inline | _(pending this commit)_ |
 | T9 | S10 | TypeScript SDK: same wire format, `node --test` | inline | _(pending)_ |
 | T10 | S7 | Two-device demo: CLI that cuts the network, edits both sides, reconnects | inline | _(pending)_ |
 | T11 | — | Adopt in `gestion-salon` (replaces the pending T4/T5 of `cliente-movil-salon.md`) | _later_ | _(pending)_ |
 | T12 | — | Replace the `409`-drop path in `salon-saas` | _later_ | _(pending)_ |
+| T13 | S7 | Batch `Append`: one durable commit per push instead of one per operation (measured at ~2 ms each, 490 ops/s) | inline | _(pending)_ |
 
 ## Log
 

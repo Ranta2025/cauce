@@ -13,8 +13,12 @@ phone A ──► local SQLite ──┐
 phone B ──► local SQLite ──┘        (delta, by cursor)
 ```
 
-Status: in development. Design in [`docs/design.md`](docs/design.md); work breakdown in
-[`odd/tasks/cauce-core.md`](odd/tasks/cauce-core.md).
+Status: in development. Design in [`docs/design.md`](docs/design.md), measured numbers in
+[`docs/results.md`](docs/results.md), work breakdown in [`odd/tasks/cauce-core.md`](odd/tasks/cauce-core.md).
+
+**560 bytes per operation on the wire, and a 200-operation offline day reconciles across five
+devices in under 2 ms of CPU.** Every number in that document comes with the command that produced
+it.
 
 ## Why not ElectricSQL, PowerSync or Replicache
 

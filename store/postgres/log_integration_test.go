@@ -19,7 +19,7 @@ import (
 // openTestDB returns a log over a real database, or skips. These tests are the only place the
 // adapter meets PostgreSQL: without a DSN there is nothing honest to assert, so they skip loudly
 // instead of pretending a passing answer.
-func openTestDB(t *testing.T) *Log {
+func openTestDB(t testing.TB) *Log {
 	t.Helper()
 
 	dsn := os.Getenv("CAUCE_PG_DSN")
@@ -284,5 +284,20 @@ func TestConcurrentDuplicatePushStoresOneRow(t *testing.T) {
 	}
 	if cursor, err := log.Cursor(ctx, "salon-1"); err != nil || cursor != 1 {
 		t.Fatalf("cursor = %d, %v; want 1: the losers must not consume a sequence", cursor, err)
+	}
+}
+
+// BenchmarkAppend measures the real cost of storing one operation: the number a mobile backend pays
+// per edit, and the floor the network is added to on top.
+func BenchmarkAppend(b *testing.B) {
+	log := openTestDB(b)
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, _, err := log.Append(ctx, "bench", testOp(fmt.Sprintf("op-%d", i), "replica-a", "c-1", int64(1000+i))); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
