@@ -63,7 +63,8 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
 | T8 | S7 | Benchmarks and `docs/results.md` with measured numbers | inline | _(pending this commit)_ |
 | T9 | S10 | TypeScript SDK: same wire format, `node --test` | worker | `f63d866` |
 | T10 | S7 | Two-device demo: CLI that cuts the network, edits both sides, reconnects | worker | _(this commit)_ |
-| T11 | — | Adopt in `gestion-salon` (replaces the pending T4/T5 of `cliente-movil-salon.md`) | _later_ | _(pending)_ |
+| T11a | S10 | Dart client at parity with TypeScript, same golden bytes | worker | _(this commit)_ |
+| T11b | — | Adopt in `gestion-salon`, replacing the pending T4/T5 of `cliente-movil-salon.md`. Blocked on two decisions: 187 uncommitted lines in that app, and Cauce endpoints on the `salon-saas` backend it syncs against (production) | _later_ | _(pending)_ |
 | T12 | — | Replace the `409`-drop path in `salon-saas` | _later_ | _(pending)_ |
 | T13 | S7 | Batch `Append`: one durable commit per push instead of one per operation (measured at ~2 ms each, 490 ops/s) | inline | _(pending)_ |
 

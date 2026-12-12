@@ -1,0 +1,10 @@
+name: cauce
+description: Offline-first sync client for the Cauce protocol. Push pending operations, pull only the delta.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dev_dependencies:
+  test: ^1.25.0

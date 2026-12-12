@@ -102,3 +102,4 @@ still end up with one shared version of the truth, without losing anyone's work.
 | `odd/tasks/` | Specs and tasks |
 | `internal/` | HLC, operation log, merge engine |
 | `sdk/ts/` | TypeScript client |
+| `sdk/dart/` | Dart client (same wire format, for the Flutter app) |
