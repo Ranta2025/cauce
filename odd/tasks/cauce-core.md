@@ -20,8 +20,10 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
 - **S4** Nothing discarded silently. The user's words: «cuando los dos lados no coinciden, sin perder
   trabajo de nadie». An edit that loses stays in the log, and `Conflicts()` reports the field, the
   losing clock and what beat it (`superseded_by_delete`). Only an operation the engine cannot
-  understand — malformed, unknown kind, wrong tenant — is stored with `status='rejected'` and a
-  reason. This is the difference from today's `409`-and-drop (`frontend/src/lib/offlineQueue.ts:63-70`).
+  understand — malformed, unknown kind, wrong replica — is rejected: it comes back in the push
+  response with its reason and is not stored, because storing an operation the engine cannot parse
+  would mean storing bytes it cannot interpret. This is the difference from today's `409`-and-drop
+  (`frontend/src/lib/offlineQueue.ts:63-70`).
 
 - **S5** Delete versus edit. A `delete` records a tombstone (its `hlc`, fields kept). The tombstone
   wins over older edits, and an edit newer than the tombstone does not resurrect the row: only an
@@ -51,11 +53,11 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
 
 | ID | Spec | What | Route | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S6 | HLC: `Send`/`Receive`, total order, monotonicity under clock regression | inline | _(pending)_ |
-| T2 | S1,S2 | Operation model + in-memory log with per-tenant `seq` and `op_id` idempotency | inline | _(pending)_ |
-| T3 | S3,S4,S5 | Merge engine: per-field LWW, tombstone policy, rejection records | inline | _(pending)_ |
-| T4 | S6 | Seeded property tests: permutation, duplicate delivery, convergence digest | inline | _(pending)_ |
-| T5 | S6 | Partition simulator: N replicas, drops, reorders, reconcile through the log | inline | _(pending)_ |
+| T1 | S6 | HLC: `Send`/`Receive`, total order, monotonicity under clock regression | inline | `cb3887c` |
+| T2 | S1,S2 | Operation model + in-memory log with per-tenant `seq` and `op_id` idempotency | inline | `9bbc6e6`, `6ef9799` |
+| T3 | S3,S4,S5 | Merge engine: per-field LWW, tombstone policy, conflict records | inline | `f204cac` |
+| T4 | S6 | Seeded property tests: permutation, duplicate delivery, convergence digest | inline | `61168bf` |
+| T5 | S6 | Partition simulator: N replicas, drops, reorders, reconcile through the log | inline | `d7baef7` |
 | T6 | S1,S8 | HTTP server: `push`/`pull` with cursors, tenant scoping, explicit rejections | inline | _(pending)_ |
 | T7 | S9 | `Applier` port + Postgres adapter + migration for `sync_ops` | inline | _(pending)_ |
 | T8 | S7 | Benchmarks and `docs/results.md` with measured numbers | inline | _(pending)_ |
