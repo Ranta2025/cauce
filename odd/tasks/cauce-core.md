@@ -61,7 +61,7 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
 | T6 | S1,S8 | HTTP server: `push`/`pull` with cursors, tenant scoping, explicit rejections | worker | `69fbf05` |
 | T7 | S9 | `Applier` port + Postgres adapter + migration for `sync_ops` | worker + inline | `e6a1ed8`, `8cd4730` |
 | T8 | S7 | Benchmarks and `docs/results.md` with measured numbers | inline | _(pending this commit)_ |
-| T9 | S10 | TypeScript SDK: same wire format, `node --test` | inline | _(pending)_ |
+| T9 | S10 | TypeScript SDK: same wire format, `node --test` | worker | `f63d866` |
 | T10 | S7 | Two-device demo: CLI that cuts the network, edits both sides, reconnects | inline | _(pending)_ |
 | T11 | — | Adopt in `gestion-salon` (replaces the pending T4/T5 of `cliente-movil-salon.md`) | _later_ | _(pending)_ |
 | T12 | — | Replace the `409`-drop path in `salon-saas` | _later_ | _(pending)_ |
@@ -81,3 +81,18 @@ disconnected. Design: `docs/design.md`. Phases 1–2 are in scope; SDK adoption 
   propagation; `salon-saas` client queue with idempotency but `409`-and-drop on conflict; `mipyme-os`
   no client sync; zero benchmarks, fuzz, load tests or metrics across the four repositories inspected.
   `inventario-mipyme` unavailable on disk: unverified.
+- **L4** — Decisions taken while implementing, each recorded where it happened because the documents
+  had to change to match the code:
+  - Delete versus edit. The first design rejected an edit on a deleted row. That reads transient
+    state to decide, which makes the outcome depend on arrival order and breaks S6. Changed: the
+    edit always merges into its field register, the tombstone wins regardless, and `Conflicts()`
+    reports the loss afterwards (design §5, `merge.go`).
+  - The pull cursor. The first implementation answered the tenant head. With a page cut short by
+    `limit`, that hands the client a cursor past every operation it did not receive, and those are
+    lost without an error. Changed: `cursor` is where to continue, `head` is informational on push
+    (`syncapi/api.go`, design §6). A test follows the cursor over a clamped page: all 600 operations
+    arrive, where the old behaviour saw 200.
+  - T13 added after measuring: the server commits once per operation while pushing a batch, at
+    ~2 ms each. Recorded, not silently accepted (`docs/results.md`).
+  - `StoredOp.Status`/`RejectWhy` removed: nothing wrote them, and a malformed operation is answered
+    in the push response rather than stored as bytes the engine cannot interpret.
