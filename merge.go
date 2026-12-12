@@ -13,9 +13,22 @@ import (
 type FieldValue struct {
 	Value any           `json:"value"`
 	HLC   hlc.Timestamp `json:"hlc"`
+	// OpID is the final tie-breaker. A well-behaved hybrid logical clock never issues two identical
+	// timestamps for the same replica, but a buggy or hostile client can, and then the winner would
+	// otherwise be whichever arrived first — exactly the order dependence this engine exists to
+	// remove. The op id makes the order total over operations, not just over timestamps.
+	OpID string `json:"op_id"`
 	// Via records the kind of operation that wrote it. It distinguishes the fields a create brought
 	// in from an edit, which is what keeps the conflict report free of noise.
 	Via Kind `json:"via"`
+}
+
+// beatsField reports whether a write with (stamp, opID) wins over the one currently stored.
+func beatsField(stamp hlc.Timestamp, opID string, current FieldValue) bool {
+	if c := stamp.Compare(current.HLC); c != 0 {
+		return c > 0
+	}
+	return opID > current.OpID
 }
 
 // Entity is the materialised state of one row.
@@ -119,10 +132,10 @@ func Apply(s *State, o Op) (Outcome, error) {
 	case KindCreate, KindSet:
 		for _, name := range sortedKeys(o.Fields) {
 			current, exists := e.Fields[name]
-			if exists && !o.HLC.After(current.HLC) {
+			if exists && !beatsField(o.HLC, o.OpID, current) {
 				continue // an older write loses to the winner already stored
 			}
-			e.Fields[name] = FieldValue{Value: o.Fields[name], HLC: o.HLC, Via: o.Kind}
+			e.Fields[name] = FieldValue{Value: o.Fields[name], HLC: o.HLC, OpID: o.OpID, Via: o.Kind}
 			out.Applied = append(out.Applied, name)
 		}
 		if o.Kind == KindCreate && o.HLC.After(e.CreateAt) {
