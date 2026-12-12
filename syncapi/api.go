@@ -45,16 +45,20 @@ var errNoTenantFunc = errors.New("syncapi: no tenant resolution configured")
 
 // New returns the sync handler over log. The handler owns no state: the log is the authority, so two
 // handlers over the same log serve the same tenant consistently.
-func New(log cauce.Log, tenant TenantFunc) http.Handler {
+//
+// The returned value is both an http.Handler serving the default paths and a pair of handlers a host
+// can mount wherever its own routing puts them (see Push and Pull).
+func New(log cauce.Log, tenant TenantFunc) *Handler {
 	if tenant == nil {
 		// Fail closed: a host that forgot to wire authentication must not expose the log to anyone
 		// who can reach the port.
 		tenant = func(*http.Request) (string, error) { return "", errNoTenantFunc }
 	}
-	return &handler{log: log, tenant: tenant}
+	return &Handler{log: log, tenant: tenant}
 }
 
-type handler struct {
+// Handler serves the sync protocol. It is safe for concurrent use.
+type Handler struct {
 	log    cauce.Log
 	tenant TenantFunc
 }
@@ -108,7 +112,7 @@ type errorBody struct {
 
 // ServeHTTP routes by hand instead of through a ServeMux so that 404 and 405 are JSON like every
 // other answer, and so that a wrong method cannot fall through to a handler that assumes one.
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case pushPath:
 		if r.Method != http.MethodPost {
@@ -129,7 +133,18 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *handler) push(w http.ResponseWriter, r *http.Request) {
+// Push is the push handler on its own, for a host that mounts its own route (for example
+// /api/v1/salons/:id/sync/push) and keeps its own path, middleware and tenant rule.
+func (h *Handler) Push() http.Handler {
+	return http.HandlerFunc(h.push)
+}
+
+// Pull is the pull handler on its own, for the same reason as Push.
+func (h *Handler) Pull() http.Handler {
+	return http.HandlerFunc(h.pull)
+}
+
+func (h *Handler) push(w http.ResponseWriter, r *http.Request) {
 	tenant, ok := h.tenantOf(w, r)
 	if !ok {
 		return
@@ -172,7 +187,7 @@ func (h *handler) push(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *handler) pull(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) pull(w http.ResponseWriter, r *http.Request) {
 	tenant, ok := h.tenantOf(w, r)
 	if !ok {
 		return
@@ -209,7 +224,7 @@ func (h *handler) pull(w http.ResponseWriter, r *http.Request) {
 }
 
 // tenantOf resolves the caller's tenant or answers 401. Nothing reads the log before it succeeds.
-func (h *handler) tenantOf(w http.ResponseWriter, r *http.Request) (string, bool) {
+func (h *Handler) tenantOf(w http.ResponseWriter, r *http.Request) (string, bool) {
 	tenant, err := h.tenant(r)
 	// An empty tenant is treated as a failed authentication, not as a scope: the log refuses it
 	// anyway, and a host that returns "" has a broken session, not a valid empty one.

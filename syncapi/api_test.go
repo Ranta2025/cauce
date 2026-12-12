@@ -1,6 +1,7 @@
 package syncapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -456,5 +457,52 @@ func TestACutPageNeverSkipsOperations(t *testing.T) {
 		if _, ok := seen[op.OpID]; !ok {
 			t.Fatalf("operation %s was skipped by the cursor", op.OpID)
 		}
+	}
+}
+
+// TestHandlersCanBeMountedAtAnyPath is the adoption path: a host with its own URL shape (here
+// /api/v1/salons/:id/sync/push) mounts the two handlers itself and keeps its own routing,
+// middleware and tenant rule. The default ServeHTTP paths are a convenience, not the contract.
+func TestHandlersCanBeMountedAtAnyPath(t *testing.T) {
+	log := cauce.NewMemoryLog()
+	h := New(log, func(*http.Request) (string, error) { return "salon-1", nil })
+
+	mux := http.NewServeMux()
+	mux.Handle("POST /api/v1/salons/s1/sync/push", h.Push())
+	mux.Handle("GET /api/v1/salons/s1/sync/pull", h.Pull())
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	pushBody, err := json.Marshal(pushRequest{ReplicaID: "replica-a", Ops: []cauce.Op{testOp("op-1", "replica-a", 1000)}})
+	if err != nil {
+		t.Fatalf("marshal push body: %v", err)
+	}
+	resp, err := http.Post(server.URL+"/api/v1/salons/s1/sync/push", "application/json", bytes.NewReader(pushBody))
+	if err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("push status = %d, want 200", resp.StatusCode)
+	}
+	var pushed pushResponse
+	if err := json.NewDecoder(resp.Body).Decode(&pushed); err != nil {
+		t.Fatalf("decode push: %v", err)
+	}
+	if len(pushed.Accepted) != 1 || pushed.Accepted[0].Seq != 1 {
+		t.Fatalf("accepted = %v, want one operation at seq 1", pushed.Accepted)
+	}
+
+	pullResp, err := http.Get(server.URL + "/api/v1/salons/s1/sync/pull?since=0")
+	if err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	defer func() { _ = pullResp.Body.Close() }()
+	var pulled pullResponse
+	if err := json.NewDecoder(pullResp.Body).Decode(&pulled); err != nil {
+		t.Fatalf("decode pull: %v", err)
+	}
+	if len(pulled.Ops) != 1 {
+		t.Fatalf("pulled %d operations, want 1", len(pulled.Ops))
 	}
 }
