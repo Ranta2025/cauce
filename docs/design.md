@@ -94,10 +94,14 @@ thing convergent: the result depends on the *set* of operations, never on their 
 ## 6. Protocol
 
 - `POST /v1/sync/push` — `{replica_id, ops[]}` → the server appends each op to the tenant log,
-  assigns a per-tenant monotonic `seq`, and answers `{accepted[], rejected[], cursor}`.
-  Re-pushing an `op_id` already stored is a no-op that returns the original `seq`.
+  assigns a per-tenant monotonic `seq`, and answers `{accepted[], rejected[], head}`.
+  Re-pushing an `op_id` already stored is a no-op that returns the original `seq`. `head` is
+  informational: a client that pulls from it would skip whatever another replica stored first.
 - `GET /v1/sync/pull?since=<seq>&limit=<n>` — returns the operations with `seq > since`, in order,
-  plus the next cursor. That is the delta: a device downloads only what it missed.
+  plus `cursor`: where to continue, meaning the sequence of the last operation in the page, or
+  `since` when the page is empty. Not the head, because a page cut short by `limit` would otherwise
+  hand back a cursor past everything it did not send, and those operations would be lost without an
+  error.
 - `tenant_id` arrives in the request context from the host app's own auth. Cross-tenant reads and
   writes are rejected, not filtered quietly.
 
