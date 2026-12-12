@@ -117,9 +117,15 @@ func TestDeleteIsValidWithoutFields(t *testing.T) {
 	}
 }
 
-// wireGolden is the byte-for-byte shape the TypeScript SDK must also produce. It is written out here
-// as a literal on purpose: if the Go encoder changes a key or its order, this test fails and so does
-// the SDK's, which is the only thing stopping the two implementations from drifting apart silently.
+// wireGolden is the byte-for-byte shape the TypeScript SDK must also produce for this sample. It is
+// written out here as a literal on purpose: if the Go encoder changes a key or its order, this test
+// fails and so does the SDK's, which is the only thing stopping the two implementations from drifting
+// apart silently.
+//
+// Byte identity is asserted for ordinary text, not for every possible value. Go escapes <, > and &
+// as \u003c, \u003e and \u0026 and JSON.stringify does not, and a non-ASCII object key can sort
+// differently in UTF-16 than in bytes. Those travel as different bytes carrying the same JSON value,
+// which is what the protocol requires; the bytes are pinned so a rename or a reordering cannot hide.
 const wireGolden = `{"op_id":"op-1","replica_id":"replica-a","kind":"set","entity_type":"client","entity_id":"c-1","fields":{"phone":"555-1234"},"hlc":{"wall":1765000000000,"counter":3,"replica_id":"replica-a"}}`
 
 func TestWireFormatIsGolden(t *testing.T) {
