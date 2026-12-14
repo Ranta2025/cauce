@@ -218,3 +218,36 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(out)
 	return out
 }
+
+// ApplyBatch merges a batch of operations into s and returns the entities the batch
+// actually moved, in State.Entities() order.
+//
+// It is the incremental counterpart to Project. Project replays a whole tenant log
+// through the merge, which is right for a rebuild and wrong for every push: a
+// replica's push touches a handful of rows, and a host that rewrites every row on
+// every push stops being a sync.
+//
+// An operation that loses changes nothing and is not returned. An operation the
+// engine cannot understand stops the batch and is returned as an error, because a
+// caller that keeps applying past an invalid operation writes a state nobody asked
+// for.
+func ApplyBatch(s *State, ops []Op) ([]Entity, error) {
+	changed := make(map[string]struct{}, len(ops))
+	for _, op := range ops {
+		out, err := Apply(s, op)
+		if err != nil {
+			return nil, err
+		}
+		if out.Changed {
+			changed[entityKey(op.EntityType, op.EntityID)] = struct{}{}
+		}
+	}
+
+	result := make([]Entity, 0, len(changed))
+	for _, e := range s.Entities() {
+		if _, ok := changed[entityKey(e.Type, e.ID)]; ok {
+			result = append(result, *e)
+		}
+	}
+	return result, nil
+}
