@@ -53,6 +53,11 @@ func Project(ctx context.Context, log Log, tenant string, applier Applier) (int,
 // on. Rebuilding is a full replay, which is why a host that serves many pushes keeps
 // the result instead of rebuilding each time.
 func StateFrom(ctx context.Context, log Log, tenant string) (*State, error) {
+	return stateFrom(ctx, log, tenant, nil)
+}
+
+// stateFrom replays the log into a fresh state, leaving out the operations in skip.
+func stateFrom(ctx context.Context, log Log, tenant string, skip map[string]struct{}) (*State, error) {
 	if tenant == "" {
 		return nil, ErrNoTenant
 	}
@@ -71,10 +76,27 @@ func StateFrom(ctx context.Context, log Log, tenant string) (*State, error) {
 			return state, nil
 		}
 		for _, stored := range page {
+			if _, skipped := skip[stored.OpID]; skipped {
+				continue
+			}
 			if _, err := Apply(state, stored.Op); err != nil {
 				return nil, err
 			}
 		}
 		cursor = page[len(page)-1].Seq
 	}
+}
+
+// StateFromBefore rebuilds a tenant's state as it was *before* the given operations.
+//
+// A host that applies a push has already stored those operations, so replaying the log
+// naively would produce a state that already contains them: applying them again changes
+// nothing, and the host would write nothing. Skipping them replays the state the batch
+// actually lands on.
+func StateFromBefore(ctx context.Context, log Log, tenant string, skip []Op) (*State, error) {
+	skipIDs := make(map[string]struct{}, len(skip))
+	for _, op := range skip {
+		skipIDs[op.OpID] = struct{}{}
+	}
+	return stateFrom(ctx, log, tenant, skipIDs)
 }
