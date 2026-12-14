@@ -1,6 +1,7 @@
 package syncapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -48,19 +49,46 @@ var errNoTenantFunc = errors.New("syncapi: no tenant resolution configured")
 //
 // The returned value is both an http.Handler serving the default paths and a pair of handlers a host
 // can mount wherever its own routing puts them (see Push and Pull).
-func New(log cauce.Log, tenant TenantFunc) *Handler {
+func New(log cauce.Log, tenant TenantFunc, opts ...Option) *Handler {
 	if tenant == nil {
 		// Fail closed: a host that forgot to wire authentication must not expose the log to anyone
 		// who can reach the port.
 		tenant = func(*http.Request) (string, error) { return "", errNoTenantFunc }
 	}
-	return &Handler{log: log, tenant: tenant}
+	h := &Handler{log: log, tenant: tenant}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
+}
+
+// BatchApplier is told which operations a push just stored, so the host can write its
+// own tables from them.
+//
+// It receives only operations that were NEW in this push: a retry of a batch the log
+// already has is answered without being applied again. Applying is the host's work
+// because only the host knows its schema; the merge already resolved what each entity
+// must look like.
+type BatchApplier interface {
+	ApplyOps(ctx context.Context, tenant string, ops []cauce.Op) error
+}
+
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithApplier makes the handler hand each push's new operations to applier.
+//
+// It is optional on purpose: a host that only wants to accumulate a log (or that
+// applies out of band) wires no applier, and the protocol is the same.
+func WithApplier(applier BatchApplier) Option {
+	return func(h *Handler) { h.applier = applier }
 }
 
 // Handler serves the sync protocol. It is safe for concurrent use.
 type Handler struct {
-	log    cauce.Log
-	tenant TenantFunc
+	log     cauce.Log
+	tenant  TenantFunc
+	applier BatchApplier
 }
 
 // pushRequest is the body of POST /v1/sync/push.
@@ -157,6 +185,8 @@ func (h *Handler) push(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := pushResponse{Accepted: []acceptedOp{}, Rejected: []rejectedOp{}}
+	// Solo lo nuevo se aplica: un reintento responde con su seq y no vuelve a escribir.
+	var fresh []cauce.Op
 	for _, op := range req.Ops {
 		if op.ReplicaID != req.ReplicaID {
 			resp.Rejected = append(resp.Rejected, rejectedOp{OpID: op.OpID, Reason: reasonReplicaMismatch})
@@ -168,14 +198,27 @@ func (h *Handler) push(w http.ResponseWriter, r *http.Request) {
 			resp.Rejected = append(resp.Rejected, rejectedOp{OpID: op.OpID, Reason: reasonInvalidOperation, Detail: err.Error()})
 			continue
 		}
-		stored, _, err := h.log.Append(r.Context(), tenant, op)
+		stored, isNew, err := h.log.Append(r.Context(), tenant, op)
 		if err != nil {
 			// A storage failure is not an operation-level rejection: answering 500 is honest, and a
 			// client retry is harmless because every op_id already stored returns its sequence.
 			writeError(w, http.StatusInternalServerError, codeInternal, "the operation log could not store the batch")
 			return
 		}
+		if isNew {
+			fresh = append(fresh, stored.Op)
+		}
 		resp.Accepted = append(resp.Accepted, acceptedOp{OpID: stored.OpID, Seq: stored.Seq})
+	}
+
+	// Aplicar antes de contestar: si el host no pudo escribir sus tablas, el push NO
+	// está hecho y el cliente tiene que enterarse. Las operaciones ya están en el log,
+	// así que el reintento no las duplica y vuelve a intentar aplicarlas.
+	if h.applier != nil && len(fresh) > 0 {
+		if err := h.applier.ApplyOps(r.Context(), tenant, fresh); err != nil {
+			writeError(w, http.StatusInternalServerError, codeInternal, "las operaciones se guardaron pero el salón no pudo aplicarlas")
+			return
+		}
 	}
 
 	cursor, err := h.log.Cursor(r.Context(), tenant)

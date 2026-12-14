@@ -28,32 +28,13 @@ type Applier interface {
 // through last-writer-wins registers, so the result is the same whether the projection runs after
 // one restart or after a thousand.
 func Project(ctx context.Context, log Log, tenant string, applier Applier) (int, error) {
-	if tenant == "" {
-		return 0, ErrNoTenant
-	}
 	if applier == nil {
 		return 0, errors.New("cauce: project needs an applier")
 	}
 
-	state := NewState()
-	var cursor int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return 0, err
-		}
-		page, err := log.Since(ctx, tenant, cursor, projectPageSize)
-		if err != nil {
-			return 0, err
-		}
-		if len(page) == 0 {
-			break
-		}
-		for _, stored := range page {
-			if _, err := Apply(state, stored.Op); err != nil {
-				return 0, err
-			}
-		}
-		cursor = page[len(page)-1].Seq
+	state, err := StateFrom(ctx, log, tenant)
+	if err != nil {
+		return 0, err
 	}
 
 	entities := state.Entities()
@@ -63,4 +44,37 @@ func Project(ctx context.Context, log Log, tenant string, applier Applier) (int,
 		}
 	}
 	return len(entities), nil
+}
+
+// StateFrom rebuilds a tenant's resolved state from its log.
+//
+// It is what a host calls the first time it has to apply a push for a tenant: the
+// push only carries what changed, so the merge needs the state those changes land
+// on. Rebuilding is a full replay, which is why a host that serves many pushes keeps
+// the result instead of rebuilding each time.
+func StateFrom(ctx context.Context, log Log, tenant string) (*State, error) {
+	if tenant == "" {
+		return nil, ErrNoTenant
+	}
+
+	state := NewState()
+	var cursor int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		page, err := log.Since(ctx, tenant, cursor, projectPageSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return state, nil
+		}
+		for _, stored := range page {
+			if _, err := Apply(state, stored.Op); err != nil {
+				return nil, err
+			}
+		}
+		cursor = page[len(page)-1].Seq
+	}
 }

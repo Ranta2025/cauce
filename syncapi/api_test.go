@@ -506,3 +506,72 @@ func TestHandlersCanBeMountedAtAnyPath(t *testing.T) {
 		t.Fatalf("pulled %d operations, want 1", len(pulled.Ops))
 	}
 }
+
+// batchFake recuerda lo que el handler le entregó para aplicar.
+type batchFake struct {
+	calls []int
+	fail  error
+}
+
+func (b *batchFake) ApplyOps(_ context.Context, _ string, ops []cauce.Op) error {
+	b.calls = append(b.calls, len(ops))
+	return b.fail
+}
+
+func pushServer(t *testing.T, log cauce.Log, applier BatchApplier) *httptest.Server {
+	t.Helper()
+	h := New(log, func(*http.Request) (string, error) { return "salon-1", nil }, WithApplier(applier))
+	mux := http.NewServeMux()
+	mux.Handle("POST /push", h.Push())
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
+}
+
+func postOps(t *testing.T, server *httptest.Server, ops ...cauce.Op) *http.Response {
+	t.Helper()
+	body, err := json.Marshal(pushRequest{ReplicaID: "replica-a", Ops: ops})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	resp, err := http.Post(server.URL+"/push", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+// TestPushHandsOnlyNewOperationsToTheApplier is what makes applying incremental: a
+// retry of a batch the log already has must not rewrite the host's rows again.
+func TestPushHandsOnlyNewOperationsToTheApplier(t *testing.T) {
+	applier := &batchFake{}
+	server := pushServer(t, cauce.NewMemoryLog(), applier)
+	op := testOp("op-1", "replica-a", 1000)
+
+	if resp := postOps(t, server, op); resp.StatusCode != http.StatusOK {
+		t.Fatalf("primer push = %d, quiere 200", resp.StatusCode)
+	}
+	if len(applier.calls) != 1 || applier.calls[0] != 1 {
+		t.Fatalf("aplicó %v, quiere una llamada con una operación", applier.calls)
+	}
+
+	if resp := postOps(t, server, op); resp.StatusCode != http.StatusOK {
+		t.Fatalf("reintento = %d, quiere 200", resp.StatusCode)
+	}
+	if len(applier.calls) != 1 {
+		t.Fatalf("el reintento volvió a aplicar: %v", applier.calls)
+	}
+}
+
+// TestPushFailsWhenTheHostCannotApply: las operaciones quedan en el log, pero el push
+// no puede contestar éxito si las tablas del salón no se escribieron. El reintento es
+// seguro porque la idempotencia es por op_id.
+func TestPushFailsWhenTheHostCannotApply(t *testing.T) {
+	applier := &batchFake{fail: errors.New("no se pudo escribir")}
+	server := pushServer(t, cauce.NewMemoryLog(), applier)
+
+	if resp := postOps(t, server, testOp("op-1", "replica-a", 1000)); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("push con applier roto = %d, quiere 500", resp.StatusCode)
+	}
+}
